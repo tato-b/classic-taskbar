@@ -239,6 +239,8 @@ enum SelfTest {
         check(AppSearch.rank(query: "ecr", entries: entries).first?.name == "Écran", "diacritic-insensitive")
         check(AppSearch.rank(query: "m", entries: entries).prefix(2).map(\.name) == ["Mail", "Messages"], "ties: shorter name first")
         check(AppSearch.rank(query: "zzzz", entries: entries).isEmpty, "no match -> empty")
+        check(!AppSearch.rank(query: "ma", entries: entries).contains { $0.name == "System Settings" }, "loose subsequence hidden when direct matches exist")
+        check(AppSearch.rank(query: "sfr", entries: entries).first?.name == "Safari", "subsequence used when nothing else matches")
         check(AppSearch.rank(query: "  ", entries: entries).isEmpty, "blank query -> empty")
         let dupes = AppCatalogLogic.dedupe([entries[0], AppEntry(name: "Safari copy", path: "/Users/x/Applications/Safari.app", bundleID: "com.apple.safari")])
         check(dupes.count == 1 && dupes[0].path == "/Applications/Safari.app", "dedupe by bundle ID keeps the first root")

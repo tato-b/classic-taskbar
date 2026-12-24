@@ -14,8 +14,9 @@ final class AppServices {
     lazy var settingsWindow = SettingsWindowController(services: self)
     lazy var permissionsWindow = PermissionsWindowController(services: self)
 
-    init() {
-        settings = SettingsController()
+    /// `readOnly` (used by `--render-preview`) never writes settings or pinned files.
+    init(readOnly: Bool = false) {
+        settings = SettingsController(readOnly: readOnly)
         model = WindowModel(settings: settings)
         flyouts = TrayFlyouts(tray: tray, settings: settings)
         start = StartMenuController(settings: settings)

@@ -35,9 +35,8 @@ final class StartMenuPanel: FlyoutPanel, NSTableViewDataSource, NSTableViewDeleg
     // MARK: Layout
 
     private func buildRail() {
-        let rail = NSView(frame: NSRect(x: 0, y: 0, width: Self.railWidth, height: Self.size.height))
-        rail.wantsLayer = true
-        rail.layer?.backgroundColor = NSColor(calibratedWhite: 0, alpha: 0.18).cgColor
+        let rail = FillView(color: NSColor(calibratedWhite: 0, alpha: 0.18))
+        rail.frame = NSRect(x: 0, y: 0, width: Self.railWidth, height: Self.size.height)
         body.addSubview(rail)
 
         let menuButton = GlyphButton(symbol: "line.3.horizontal", size: 15, tooltip: "Start")
@@ -121,6 +120,13 @@ final class StartMenuPanel: FlyoutPanel, NSTableViewDataSource, NSTableViewDeleg
         allEntries = catalog.entries
         reloadRows()
         table.scrollRowToVisible(0)
+    }
+
+    /// Fills the list synchronously (used by `--render-preview`).
+    func showEntries(_ entries: [AppEntry], query: String) {
+        allEntries = entries
+        searchField.stringValue = query
+        reloadRows()
     }
 
     func focusSearch() {
@@ -350,8 +356,7 @@ final class StartSearchField: NSTextField {
     override init(frame: NSRect) {
         super.init(frame: frame)
         isBezeled = false
-        drawsBackground = true
-        backgroundColor = NSColor(calibratedWhite: 1, alpha: 0.1)
+        drawsBackground = false
         textColor = Theme.text
         font = .systemFont(ofSize: 14)
         focusRingType = .none
@@ -359,9 +364,14 @@ final class StartSearchField: NSTextField {
                                                          attributes: [.foregroundColor: Theme.secondaryText, .font: NSFont.systemFont(ofSize: 14)])
         cell?.usesSingleLineMode = true
         cell?.isScrollable = true
-        wantsLayer = true
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.18).cgColor
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor(calibratedWhite: 1, alpha: 0.1).setFill()
+        bounds.fill()
+        super.draw(dirtyRect)
+        NSColor(calibratedWhite: 1, alpha: 0.18).setStroke()
+        NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }

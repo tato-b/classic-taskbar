@@ -80,11 +80,13 @@ public enum AppSearch {
     }
 
     /// Matching apps, best first; ties go to the shorter name, then alphabetical.
+    /// Loose subsequence matches only appear when nothing matches more directly.
     public static func rank(query: String, entries: [AppEntry]) -> [AppEntry] {
-        let scored: [(AppEntry, Int)] = entries.compactMap { e in
+        var scored: [(AppEntry, Int)] = entries.compactMap { e in
             guard let s = score(name: e.name, query: query) else { return nil }
             return (e, s)
         }
+        if scored.contains(where: { $0.1 < 5 }) { scored.removeAll { $0.1 == 5 } }
         return scored.sorted { a, b in
             if a.1 != b.1 { return a.1 < b.1 }
             if a.0.name.count != b.0.name.count { return a.0.name.count < b.0.name.count }

@@ -7,7 +7,7 @@ import TaskbarCore
 final class BarContentView: NSView {
     private let services: AppServices
     private let blur = NSVisualEffectView()
-    private let tint = NSView()
+    private let tint = FillView(color: Theme.barTint)
     let startButton = GlyphButton(symbol: "square.grid.3x3.fill", size: 15, tooltip: "Start")
     private let searchBox = SearchBoxView()
     private let searchIcon = GlyphButton(symbol: "magnifyingglass", size: 15, tooltip: "Search")
@@ -42,8 +42,6 @@ final class BarContentView: NSView {
         blur.blendingMode = .behindWindow
         blur.state = .active
         blur.appearance = Theme.darkAppearance
-        tint.wantsLayer = true
-        tint.layer?.backgroundColor = Theme.barTint.cgColor
         addSubview(blur)
         addSubview(tint)
         for v in [startButton, searchBox, searchIcon, taskViewButton, strip, tray, showDesktop] as [NSView] { addSubview(v) }
@@ -65,7 +63,9 @@ final class BarContentView: NSView {
 
     func applySettings() {
         let s = services.settings.settings
-        let wide = (window?.screen?.frame.width ?? NSScreen.main?.frame.width ?? 1920) >= Self.searchBoxMinScreenWidth
+        // The bar spans its display, so its own width is the display width.
+        let barWidth = window?.frame.width ?? bounds.width
+        let wide = barWidth >= Self.searchBoxMinScreenWidth
         searchBox.isHidden = !(s.searchStyle == .box && wide)
         searchIcon.isHidden = !(s.searchStyle == .icon || (s.searchStyle == .box && !wide))
         taskViewButton.isHidden = !s.showTaskView
@@ -76,6 +76,12 @@ final class BarContentView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         applySettings()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        if changed { applySettings() }
     }
 
     override func layout() {

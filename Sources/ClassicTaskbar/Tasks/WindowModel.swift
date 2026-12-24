@@ -186,6 +186,22 @@ final class WindowModel {
         for (pid, obs) in observers { obs.forget(windowsNotIn: live[pid] ?? []) }
     }
 
+    // MARK: Previews
+
+    /// Synchronous scan without observers, for `--render-preview`.
+    func loadSnapshotNow() {
+        let running = currentRunning()
+        apply(WindowScanner.scan(regularPIDs: running.map(\.pid), useAX: AX.isTrusted), running: running)
+    }
+
+    /// Made-up items for README screenshots (no real windows or titles).
+    func loadDemo(items demo: [TaskItem], windows: [WindowInfo]) {
+        var r = WindowScanResult()
+        r.windows = windows
+        scan = r
+        items = demo
+    }
+
     // MARK: Ordering
 
     /// Applies a drag-reorder: pinned order is saved, unpinned order kept for this session.

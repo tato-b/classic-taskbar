@@ -23,17 +23,20 @@ enum TrayActions {
     }
 
     private static func pressMenuBarClock() -> Bool {
-        guard let cc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return false }
+        guard let clock = menuBarClock() else { return false }
+        return AX.perform(clock, kAXPressAction)
+    }
+
+    /// The Control Center clock item in the menu bar (found, never pressed, by `--dump-windows`).
+    static func menuBarClock() -> AXUIElement? {
+        guard let cc = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.controlcenter").first else { return nil }
         let app = AX.application(cc.processIdentifier)
         guard let bar: AXUIElement = AX.attribute(app, "AXExtrasMenuBar"),
-              let children: [AXUIElement] = AX.attribute(bar, kAXChildrenAttribute) else { return false }
-        for child in children {
+              let children: [AXUIElement] = AX.attribute(bar, kAXChildrenAttribute) else { return nil }
+        return children.first { child in
             let ident = AX.string(child, "AXIdentifier") ?? ""
-            if ident == "com.apple.menuextra.clock" || ident.hasSuffix(".clock") {
-                return AX.perform(child, kAXPressAction)
-            }
+            return ident == "com.apple.menuextra.clock" || ident.hasSuffix(".clock")
         }
-        return false
     }
 
     static func openTaskView() {

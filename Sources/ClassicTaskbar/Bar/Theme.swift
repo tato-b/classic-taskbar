@@ -68,3 +68,27 @@ enum IconCache {
         return img
     }
 }
+
+/// A view that fills itself with a color (and optional 1 px border) in draw(_:), so it also
+/// shows up in offscreen renders, unlike layer background colors.
+final class FillView: NSView {
+    var color: NSColor { didSet { needsDisplay = true } }
+    var borderColor: NSColor? { didSet { needsDisplay = true } }
+
+    init(color: NSColor, borderColor: NSColor? = nil) {
+        self.color = color
+        self.borderColor = borderColor
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        color.setFill()
+        bounds.fill()
+        if let borderColor {
+            borderColor.setStroke()
+            NSBezierPath(rect: bounds.insetBy(dx: 0.5, dy: 0.5)).stroke()
+        }
+    }
+}

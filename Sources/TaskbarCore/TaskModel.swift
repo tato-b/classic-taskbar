@@ -75,6 +75,19 @@ public struct TaskItem: Equatable, Sendable {
     public var isHidden: Bool
     public var windows: [WindowInfo]
 
+    public init(key: String, bundleID: String?, name: String, path: String?, pids: [Int32], isPinned: Bool,
+                isActive: Bool, isHidden: Bool, windows: [WindowInfo]) {
+        self.key = key
+        self.bundleID = bundleID
+        self.name = name
+        self.path = path
+        self.pids = pids
+        self.isPinned = isPinned
+        self.isActive = isActive
+        self.isHidden = isHidden
+        self.windows = windows
+    }
+
     public var isRunning: Bool { !pids.isEmpty }
     /// Windows that are neither minimized nor on another Space.
     public var visibleWindows: [WindowInfo] { windows.filter { $0.isOnScreen && !$0.isMinimized } }

@@ -4,6 +4,7 @@ import AppKit
 //   --self-test     pure-logic checks, exit code 0 on success
 //   --dump-windows  print the taskbar buttons and tray state the bar would show, then exit
 //   --version       print the version
+//   --render-preview <dir> [--demo]  draw the bar and flyouts to PNGs (no window is shown)
 let arguments = CommandLine.arguments.dropFirst()
 
 if arguments.contains("--self-test") {
@@ -23,6 +24,12 @@ if arguments.contains("--dump-windows") {
 if let i = arguments.firstIndex(of: "--render-icon"), arguments.index(after: i) < arguments.endIndex {
     let path = arguments[arguments.index(after: i)]
     exit(MainActor.assumeIsolated { IconRenderer.renderIconset(to: path) })
+}
+
+if let i = arguments.firstIndex(of: "--render-preview"), arguments.index(after: i) < arguments.endIndex {
+    let path = arguments[arguments.index(after: i)]
+    let demo = arguments.contains("--demo")
+    exit(MainActor.assumeIsolated { PreviewRenderer.run(directory: path, demo: demo) })
 }
 
 MainActor.assumeIsolated {

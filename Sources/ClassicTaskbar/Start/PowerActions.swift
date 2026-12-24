@@ -28,8 +28,7 @@ enum PowerActions {
     /// shortcut, then display sleep (which locks if "require password" is immediate).
     static func lock() {
         typealias LockFn = @convention(c) () -> Void
-        if let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY),
-           let sym = dlsym(handle, "SACLockScreenImmediate") {
+        if let sym = lockSymbol() {
             unsafeBitCast(sym, to: LockFn.self)()
             return
         }
@@ -38,6 +37,12 @@ enum PowerActions {
             return
         }
         run("/usr/bin/pmset", ["displaysleepnow"])
+    }
+
+    /// Looks up (never calls) the lock function; `--dump-windows` reports whether it exists.
+    static func lockSymbol() -> UnsafeMutableRawPointer? {
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/login.framework/Versions/Current/login", RTLD_LAZY) else { return nil }
+        return dlsym(handle, "SACLockScreenImmediate")
     }
 
     @discardableResult

@@ -5,7 +5,7 @@ import TaskbarCore
 /// Only the Start menu takes keyboard focus; the others never do.
 class FlyoutPanel: NSPanel {
     let keyable: Bool
-    let tintView = NSView()
+    let tintView = FillView(color: Theme.flyoutTint, borderColor: NSColor(calibratedWhite: 1, alpha: 0.08))
     /// Called after the panel closes for any reason.
     var onDismiss: (() -> Void)?
     /// Views (in bar windows) whose clicks should not auto-dismiss this flyout, so the
@@ -34,10 +34,6 @@ class FlyoutPanel: NSPanel {
         blur.autoresizingMask = [.width, .height]
         tintView.frame = blur.bounds
         tintView.autoresizingMask = [.width, .height]
-        tintView.wantsLayer = true
-        tintView.layer?.backgroundColor = Theme.flyoutTint.cgColor
-        tintView.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.08).cgColor
-        tintView.layer?.borderWidth = 1
         blur.addSubview(tintView)
         contentView = blur
     }

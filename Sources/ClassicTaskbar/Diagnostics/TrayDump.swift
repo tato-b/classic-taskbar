@@ -2,6 +2,7 @@ import Foundation
 import TaskbarCore
 
 /// The tray part of `--dump-windows`: what each tray item would show right now.
+@MainActor
 enum TrayDump {
     static func print() {
         Swift.print("Tray:")
@@ -28,5 +29,11 @@ enum TrayDump {
         Swift.print("  Network: \(kind.rawValue)\(iface.map { " via \($0)" } ?? "")\(rssi.map { ", RSSI \($0) dBm" } ?? "")")
         let lines = ClockFormat.lines(for: Date(), style: .system)
         Swift.print("  Clock: \(lines.time) / \(lines.date)")
+        Swift.print("")
+        Swift.print("Integration checks (looked up, nothing pressed or called):")
+        Swift.print("  Notification Center via menu-bar clock (AX): \(AX.isTrusted ? (TrayActions.menuBarClock() != nil ? "found" : "not found, falls back to Notifications settings") : "needs Accessibility")")
+        Swift.print("  Lock screen function: \(PowerActions.lockSymbol() != nil ? "available" : "missing, falls back to Ctrl+Cmd+Q / display sleep")")
+        Swift.print("  Mission Control app: \(FileManager.default.fileExists(atPath: "/System/Applications/Mission Control.app") ? "present" : "missing")")
+        Swift.print("  uBar running: \(UBarCheck.isRunning ? "yes — quit it before trying Classic Taskbar (the bars overlap)" : "no")")
     }
 }
