@@ -16,6 +16,7 @@ final class WindowModel {
     private var sessionOrder: [String] = []
     private var observers: [pid_t: AppObserver] = [:]
     private var pendingRefresh: DispatchWorkItem?
+    private var pendingDeadline: DispatchTime?
     private var refreshInFlight = false
     private var refreshAgain = false
     private var fallbackTimer: Timer?
@@ -101,8 +102,10 @@ final class WindowModel {
     private func attachObserver(_ app: NSRunningApplication, retry: Int) {
         guard axTrusted, app.activationPolicy == .regular || app.activationPolicy == .accessory else { return }
         let pid = app.processIdentifier
-        if let obs = AppObserver(pid: pid, onEvent: { [weak self] in
-            MainActor.assumeIsolated { self?.scheduleRefresh(delay: 0.08) }
+        if let obs = AppObserver(pid: pid, onEvent: { [weak self] name in
+            // Title changes can arrive many times a second; they only need a lazy refresh.
+            let delay = name == kAXTitleChangedNotification as String ? 1.0 : 0.08
+            MainActor.assumeIsolated { self?.scheduleRefresh(delay: delay) }
         }) {
             observers[pid] = obs
         } else if retry > 0 {
@@ -119,13 +122,21 @@ final class WindowModel {
 
     // MARK: Refresh
 
+    /// Coalesces refresh requests. A pending refresh is only ever moved earlier, never pushed
+    /// back, so a stream of events (a terminal animating its title) can't starve it.
     func scheduleRefresh(delay: TimeInterval) {
+        let deadline = DispatchTime.now() + delay
+        if let pending = pendingDeadline, pending <= deadline { return }
         pendingRefresh?.cancel()
+        pendingDeadline = deadline
         let work = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated { self?.refresh() }
+            MainActor.assumeIsolated {
+                self?.pendingDeadline = nil
+                self?.refresh()
+            }
         }
         pendingRefresh = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: deadline, execute: work)
     }
 
     private func refresh() {
@@ -208,21 +219,28 @@ final class AppObserver {
     private let box: CallbackBox
 
     private final class CallbackBox {
-        let onEvent: () -> Void
-        init(_ f: @escaping () -> Void) { onEvent = f }
+        let onEvent: (String) -> Void
+        init(_ f: @escaping (String) -> Void) { onEvent = f }
     }
 
+    /// App-level events. Destroyed/title notifications are registered per window instead:
+    /// on the app element they fire for every UI element, which is noisy in browsers.
     private static let notifications = [
-        kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXFocusedWindowChangedNotification,
-        kAXMainWindowChangedNotification, kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
-        kAXApplicationHiddenNotification, kAXApplicationShownNotification, kAXTitleChangedNotification,
+        kAXWindowCreatedNotification, kAXFocusedWindowChangedNotification, kAXMainWindowChangedNotification,
+        kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+        kAXApplicationHiddenNotification, kAXApplicationShownNotification,
     ]
 
-    init?(pid: pid_t, onEvent: @escaping () -> Void) {
+    private static let windowNotifications = [
+        kAXUIElementDestroyedNotification, kAXTitleChangedNotification,
+        kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+    ]
+
+    init?(pid: pid_t, onEvent: @escaping (String) -> Void) {
         var obs: AXObserver?
-        let callback: AXObserverCallback = { _, _, _, refcon in
+        let callback: AXObserverCallback = { _, _, name, refcon in
             guard let refcon else { return }
-            Unmanaged<CallbackBox>.fromOpaque(refcon).takeUnretainedValue().onEvent()
+            Unmanaged<CallbackBox>.fromOpaque(refcon).takeUnretainedValue().onEvent(name as String)
         }
         guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return nil }
         self.observer = obs
@@ -244,7 +262,7 @@ final class AppObserver {
     func watch(window: AXUIElement, id: CGWindowID) {
         guard watchedWindows.insert(id).inserted else { return }
         let refcon = Unmanaged.passUnretained(box).toOpaque()
-        for n in [kAXUIElementDestroyedNotification, kAXTitleChangedNotification] {
+        for n in Self.windowNotifications {
             AXObserverAddNotification(observer, window, n as CFString, refcon)
         }
     }
