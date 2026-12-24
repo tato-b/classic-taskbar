@@ -39,6 +39,16 @@ class FlyoutPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { keyable }
+
+    /// Cmd+Tab, Spotlight or Mission Control take focus without a click: close Start then too.
+    override func resignKey() {
+        super.resignKey()
+        if keyable, FlyoutManager.shared.current === self {
+            DispatchQueue.main.async { MainActor.assumeIsolated {
+                if FlyoutManager.shared.current === self, !self.isKeyWindow { FlyoutManager.shared.dismiss() }
+            } }
+        }
+    }
     override var canBecomeMain: Bool { false }
 
     /// Content goes here.

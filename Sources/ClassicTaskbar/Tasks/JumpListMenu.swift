@@ -46,8 +46,9 @@ enum JumpListMenu {
             if let w = window ?? (item.windows.count == 1 ? item.windows.first : nil) {
                 let close = ClosureMenuItem(title: "Close window") {
                     if !TaskActions.close(window: w, model: model) {
-                        // No Accessibility (or no close button): fall back to a normal quit.
-                        TaskActions.quit(item, model: model)
+                        // No Accessibility (or no close button). Quitting is only equivalent
+                        // when this is the app's only window.
+                        if item.windows.count == 1 { TaskActions.quit(item, model: model) } else { NSSound.beep() }
                     }
                 }
                 menu.addItem(close)

@@ -30,7 +30,9 @@ enum TaskActions {
         let apps = model.runningApps(for: item)
         for app in apps where app.isHidden { app.unhide() }
 
-        if AX.isTrusted {
+        // An app with no windows needs the Dock-style reopen event (below) to get a new one;
+        // making it frontmost through AX would only change the menu bar.
+        if AX.isTrusted && !item.windows.isEmpty {
             if item.visibleWindows.isEmpty, let w = item.windows.last(where: { $0.isMinimized }), let el = model.scan.element(for: w) {
                 AX.raise(el)
             }
@@ -75,16 +77,17 @@ enum TaskActions {
         let apps = model.runningApps(for: item)
         if AX.isTrusted, let front = apps.first(where: { $0.isActive }) ?? apps.first,
            let focused = AX.focusedWindow(of: front.processIdentifier),
-           AX.bool(focused, kAXMinimizedAttribute) == false {
-            AX.minimize(focused)
+           AX.bool(focused, kAXMinimizedAttribute) == false,
+           AX.minimize(focused) {
             return
         }
+        // No AX, or the focused window can't be minimized (dialogs, panels): hide the app.
         for app in apps { app.hide() }
     }
 
     static func minimize(window: WindowInfo, model: WindowModel) {
-        if AX.isTrusted, let el = model.scan.element(for: window) {
-            AX.minimize(el)
+        if AX.isTrusted, let el = model.scan.element(for: window), AX.minimize(el) {
+            return
         } else {
             NSRunningApplication(processIdentifier: window.pid)?.hide()
         }

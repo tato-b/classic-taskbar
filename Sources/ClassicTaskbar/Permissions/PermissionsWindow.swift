@@ -28,12 +28,16 @@ final class PermissionsWindowController: NSObject, NSWindowDelegate {
             window = w
         }
         status.startPolling()
+        ActivationHandoff.remember()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         window?.orderFrontRegardless()
     }
 
-    func windowWillClose(_ notification: Notification) { status.stopPolling() }
+    func windowWillClose(_ notification: Notification) {
+        status.stopPolling()
+        ActivationHandoff.restore(closing: notification.object as? NSWindow)
+    }
 
     /// First launch only: explain once if something is missing, then never nag again.
     func showIfNeededOnce() {

@@ -45,6 +45,7 @@ final class BarContentView: NSView {
         addSubview(blur)
         addSubview(tint)
         for v in [startButton, searchBox, searchIcon, taskViewButton, strip, tray, showDesktop] as [NSView] { addSubview(v) }
+        strip.clipsToBounds = true // squeezed buttons must never draw over the tray
 
         startButton.onClick = { [weak self] _ in self?.onStart?() }
         startButton.onRightClick = { [weak self] e in self?.showStartContextMenu(e) }

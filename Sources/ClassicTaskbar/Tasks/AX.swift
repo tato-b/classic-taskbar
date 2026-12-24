@@ -103,7 +103,8 @@ enum AX {
         set(application(pid), kAXFrontmostAttribute, kCFBooleanTrue)
     }
 
-    static func minimize(_ window: AXUIElement) {
+    @discardableResult
+    static func minimize(_ window: AXUIElement) -> Bool {
         set(window, kAXMinimizedAttribute, kCFBooleanTrue)
     }
 

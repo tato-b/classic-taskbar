@@ -11,6 +11,9 @@ final class ThumbnailController {
     private let panel = ThumbnailPanel()
     private weak var button: TaskButton?
     private var showWork: DispatchWorkItem?
+    /// The button a pending (delayed) show is for, so a late exit from another button
+    /// doesn't cancel it.
+    private weak var pendingShowButton: TaskButton?
     private var hideWork: DispatchWorkItem?
     private(set) var sticky = false
     private var itemsObserver: NSObjectProtocol?
@@ -52,6 +55,7 @@ final class ThumbnailController {
         }
         guard !isShowing else { return }
         showWork?.cancel()
+        pendingShowButton = b
         let work = DispatchWorkItem { [weak self, weak b] in
             MainActor.assumeIsolated {
                 guard let self, let b, b.isHovered, !b.isDragging else { return }
@@ -64,8 +68,11 @@ final class ThumbnailController {
     }
 
     func hoverEnded(_ b: TaskButton) {
-        showWork?.cancel()
-        showWork = nil
+        if pendingShowButton === b || pendingShowButton == nil {
+            showWork?.cancel()
+            showWork = nil
+            pendingShowButton = nil
+        }
         if isShowing && !sticky && button === b { scheduleHide() }
     }
 
@@ -104,9 +111,13 @@ final class ThumbnailController {
 
     // MARK: Content
 
+    /// The windows a button stands for, read from the model's current item (the button's own
+    /// copy may be one refresh behind). Per-window buttons match by window ID.
     private func windows(for b: TaskButton) -> [WindowInfo] {
         guard let item = model.item(forKey: b.slot.itemKey) else { return [] }
-        if let w = b.slotWindow { return item.windows.filter { $0 == w } }
+        if case .window(let id, let title) = b.slot.kind {
+            return item.windows.filter { id != 0 ? $0.id == id : $0.title == title }
+        }
         return item.windows
     }
 
@@ -140,13 +151,28 @@ final class ThumbnailController {
     }
 
     private func itemsChanged() {
-        guard isShowing, let b = button, let item = model.item(forKey: b.slot.itemKey) else { return }
+        guard isShowing else { return }
+        // Run after the bars have rebuilt their buttons for this change (they observe the same
+        // notification), so the anchor's existence and position are current.
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { self?.syncWithModel() }
+        }
+    }
+
+    private func syncWithModel() {
+        guard isShowing else { return }
+        guard let b = button, b.superview != nil, let screen = b.window?.screen,
+              let item = model.item(forKey: b.slot.itemKey) else {
+            FlyoutManager.shared.dismiss() // the button or its app went away
+            return
+        }
         let wins = windows(for: b)
         if wins.isEmpty { FlyoutManager.shared.dismiss(); return }
         if wins.map(\.id) != panel.windowIDs {
             show(for: b, sticky: sticky)
         } else {
             panel.update(windows: wins, appName: item.name) // titles/minimized state, no recapture
+            panel.place(anchor: b.screenFrame, screen: screen)
         }
     }
 

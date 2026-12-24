@@ -37,7 +37,7 @@ Not affiliated with Microsoft or Apple. It uses no Microsoft logos, fonts, icons
   - Hover shows window previews after a short delay. Click a preview to raise that exact window (AXRaise), click its ✕ or middle-click it to close that window.
   - Middle-click opens a new window: Cmd+N is sent to the app, or the app is launched if it isn't running.
   - Right-click opens a jump-list menu: the window list, the app name (new window), Pin/Unpin, and Close window or Close all windows (a normal quit, so apps can ask to save).
-  - Drag a button to reorder. The pinned order is saved, and running apps keep their place for the session.
+  - Drag a button to reorder. The pinned order is saved, and running apps keep their place for the session. Pinned apps always stay ahead of unpinned ones (pin an app to move it into that group), and "Lock the taskbar" turns dragging off.
   - Minimized windows are listed. Windows on other Spaces are listed when macOS reports them (see known gaps).
 - **System tray**:
   - an overflow chevron (only when you've hidden tray icons in settings)

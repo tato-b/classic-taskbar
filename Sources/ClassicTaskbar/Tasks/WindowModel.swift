@@ -15,6 +15,7 @@ final class WindowModel {
     private(set) var scan = WindowScanResult()
     private var sessionOrder: [String] = []
     private var observers: [pid_t: AppObserver] = [:]
+    private var attaching = Set<pid_t>()
     private var pendingRefresh: DispatchWorkItem?
     private var pendingDeadline: DispatchTime?
     private var refreshInFlight = false
@@ -99,22 +100,34 @@ final class WindowModel {
         }
     }
 
+    /// Creating an observer talks to the target app, so it happens on the scan queue: a hung
+    /// app must not freeze the bar. The observer itself delivers on the main run loop.
     private func attachObserver(_ app: NSRunningApplication, retry: Int) {
-        guard axTrusted, app.activationPolicy == .regular || app.activationPolicy == .accessory else { return }
+        guard axTrusted, app.activationPolicy == .regular else { return }
         let pid = app.processIdentifier
-        if let obs = AppObserver(pid: pid, onEvent: { [weak self] name in
+        guard observers[pid] == nil, !attaching.contains(pid) else { return }
+        attaching.insert(pid)
+        let onEvent: (String) -> Void = { [weak self] name in
             // Title changes can arrive many times a second; they only need a lazy refresh.
             let delay = name == kAXTitleChangedNotification as String ? 1.0 : 0.08
             MainActor.assumeIsolated { self?.scheduleRefresh(delay: delay) }
-        }) {
-            observers[pid] = obs
-        } else if retry > 0 {
-            // A freshly launched app may not answer AX yet.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+        }
+        scanQueue.async { [weak self] in
+            let obs = AppObserver(pid: pid, onEvent: onEvent)
+            DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    guard let self, !app.isTerminated, self.observers[pid] == nil else { return }
-                    self.attachObserver(app, retry: retry - 1)
-                    self.scheduleRefresh(delay: 0)
+                    guard let self else { return }
+                    self.attaching.remove(pid)
+                    guard self.axTrusted, !app.isTerminated else { return }
+                    if let obs {
+                        self.observers[pid] = obs
+                        self.scheduleRefresh(delay: 0)
+                    } else if retry > 0 {
+                        // A freshly launched app may not answer AX yet.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                            MainActor.assumeIsolated { self?.attachObserver(app, retry: retry - 1) }
+                        }
+                    }
                 }
             }
         }
@@ -147,8 +160,10 @@ final class WindowModel {
         let infos = apps.map { WindowScanner.info(for: $0, frontmostPID: frontPID) }
         let pids = infos.map(\.pid)
         let useAX = axTrusted
+        let observerSnapshot = observers
         scanQueue.async { [weak self] in
             let result = WindowScanner.scan(regularPIDs: pids, useAX: useAX)
+            if useAX { WindowModel.watchWindows(result, observers: observerSnapshot) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self else { return }
@@ -165,7 +180,6 @@ final class WindowModel {
 
     private func apply(_ result: WindowScanResult, running: [RunningAppInfo]) {
         scan = result
-        watchWindows(result)
         let pinnedKeys = Set(settings.pinned.map(\.key))
         var seen = Set<String>()
         let unpinned = running.map(\.key).filter { !pinnedKeys.contains($0) && seen.insert($0).inserted }
@@ -176,8 +190,9 @@ final class WindowModel {
         NotificationCenter.default.post(name: .taskbarItemsChanged, object: self)
     }
 
-    private func watchWindows(_ result: WindowScanResult) {
-        guard axTrusted else { return }
+    /// Registers per-window notifications (close, retitle, minimize). Runs on the scan queue
+    /// only, which also serializes access to each observer's watched-window set.
+    nonisolated private static func watchWindows(_ result: WindowScanResult, observers: [pid_t: AppObserver]) {
         var live: [pid_t: Set<CGWindowID>] = [:]
         for w in result.windows where w.id != 0 {
             live[w.pid, default: []].insert(w.id)
@@ -228,8 +243,9 @@ final class WindowModel {
     }
 }
 
-/// One AXObserver per app, watching window lifecycle events.
-final class AppObserver {
+/// One AXObserver per app, watching window lifecycle events. Created on the scan queue;
+/// `watch`/`forget` are only called there, and callbacks arrive on the main run loop.
+final class AppObserver: @unchecked Sendable {
     private let observer: AXObserver
     private let element: AXUIElement
     private let box: CallbackBox

@@ -15,6 +15,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         self.model = SettingsViewModel(services: services)
     }
 
+    func windowWillClose(_ notification: Notification) { ActivationHandoff.restore(closing: notification.object as? NSWindow) }
+
     func show() {
         model.reload()
         if window == nil {
@@ -28,6 +30,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             w.collectionBehavior = [.moveToActiveSpace]
             window = w
         }
+        ActivationHandoff.remember()
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         window?.orderFrontRegardless()
@@ -195,5 +198,26 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 520, height: 640)
+    }
+}
+
+/// Our settings windows activate the app; when they close, focus goes back to the app the
+/// user was in, so the taskbar's active-app highlight is right again.
+@MainActor
+enum ActivationHandoff {
+    private static var previous: NSRunningApplication?
+
+    static func remember() {
+        let front = NSWorkspace.shared.frontmostApplication
+        if front?.processIdentifier != ProcessInfo.processInfo.processIdentifier { previous = front }
+    }
+
+    /// Called from windowWillClose; does nothing while another of our titled windows stays open.
+    static func restore(closing: NSWindow?) {
+        let othersOpen = NSApp.windows.contains { $0 !== closing && $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel) }
+        guard !othersOpen, let app = previous, !app.isTerminated else { return }
+        previous = nil
+        NSApp.yieldActivation(to: app)
+        app.activate()
     }
 }

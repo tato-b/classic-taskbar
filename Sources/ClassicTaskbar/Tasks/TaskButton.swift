@@ -22,6 +22,8 @@ final class TaskButton: HoverView {
     /// True while the user drags this button.
     private(set) var isDragging = false
     private var mouseDownPoint: NSPoint?
+    /// A drag that the bar refused (locked): releasing it must not count as a click.
+    private var dragRefused = false
     private var dragOffset: CGFloat = 0
 
     init(slot: TaskSlot, item: TaskItem) {
@@ -29,6 +31,10 @@ final class TaskButton: HoverView {
         self.item = item
         super.init(frame: .zero)
         updateTooltip()
+        onHoverChange = { [weak self] hovering in
+            guard let self else { return }
+            self.delegate?.taskButtonHoverChanged(self, hovering: hovering)
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -117,18 +123,10 @@ final class TaskButton: HoverView {
 
     // MARK: Mouse
 
-    override func mouseEntered(with event: NSEvent) {
-        super.mouseEntered(with: event)
-        delegate?.taskButtonHoverChanged(self, hovering: true)
-    }
-
-    override func mouseExited(with event: NSEvent) {
-        super.mouseExited(with: event)
-        delegate?.taskButtonHoverChanged(self, hovering: false)
-    }
 
     override func mouseDown(with event: NSEvent) {
         isPressed = true
+        dragRefused = false
         mouseDownPoint = superview?.convert(event.locationInWindow, from: nil)
         dragOffset = (mouseDownPoint?.x ?? 0) - frame.minX
     }
@@ -138,7 +136,12 @@ final class TaskButton: HoverView {
         let p = sv.convert(event.locationInWindow, from: nil)
         if !isDragging {
             guard abs(p.x - start.x) > 5 else { return }
-            guard delegate?.taskButtonDragBegan(self) == true else { mouseDownPoint = nil; return }
+            guard delegate?.taskButtonDragBegan(self) == true else {
+                mouseDownPoint = nil
+                dragRefused = true
+                isPressed = false
+                return
+            }
             isDragging = true
             isPressed = false
             delegate?.taskButtonHoverChanged(self, hovering: false)
@@ -155,9 +158,10 @@ final class TaskButton: HoverView {
             needsDisplay = true
             return
         }
-        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+        if !dragRefused, bounds.contains(convert(event.locationInWindow, from: nil)) {
             delegate?.taskButtonClicked(self, event: event)
         }
+        dragRefused = false
     }
 
     override func rightMouseDown(with event: NSEvent) {

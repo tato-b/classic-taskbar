@@ -9,6 +9,8 @@ final class ThumbnailCapturer {
     private var cache: [CGWindowID: (image: CGImage, at: Date)] = [:]
     private var content: SCShareableContent?
     private var contentAt: Date?
+    /// One shared query when several previews ask at once.
+    private var contentTask: Task<SCShareableContent, Error>?
 
     var isAvailable: Bool { Permissions.screenRecording }
 
@@ -41,7 +43,11 @@ final class ThumbnailCapturer {
 
     private func shareableContent() async throws -> SCShareableContent {
         if let c = content, let at = contentAt, Date().timeIntervalSince(at) < 2 { return c }
-        let c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        if let running = contentTask { return try await running.value }
+        let task = Task { try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false) }
+        contentTask = task
+        defer { contentTask = nil }
+        let c = try await task.value
         content = c
         contentAt = Date()
         return c

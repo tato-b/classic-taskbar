@@ -24,10 +24,22 @@ class HoverView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override var mouseDownCanMoveWindow: Bool { false }
 
+    private var hoverArea: NSTrackingArea?
+
+    /// Replaces only our own tracking area (the tooltip manager keeps its own) and resyncs
+    /// the hover state, since moving a view under a still pointer sends no exit event.
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        for t in trackingAreas { removeTrackingArea(t) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+        if let hoverArea { removeTrackingArea(hoverArea) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        hoverArea = area
+        if let window, !isHiddenOrHasHiddenAncestor {
+            let inside = bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil))
+            if !inside && isHovered { isHovered = false; isPressed = false }
+        } else if isHovered {
+            isHovered = false
+        }
     }
 
     override func mouseEntered(with event: NSEvent) { isHovered = true }

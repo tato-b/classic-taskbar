@@ -32,10 +32,13 @@ final class ThumbnailPanel: FlyoutPanel {
     override func mouseEntered(with event: NSEvent) { isPointerInside = true; onHover?(true) }
     override func mouseExited(with event: NSEvent) { isPointerInside = false; onHover?(false) }
 
-    func configure(item: TaskItem, windows: [WindowInfo], previews: Bool, screen: NSScreen) {
+    func configure(item: TaskItem, windows allWindows: [WindowInfo], previews: Bool, screen: NSScreen) {
         generation += 1
         cards.forEach { $0.removeFromSuperview() }
-        let cols = ThumbnailLayout.columns(count: windows.count, itemWidth: Self.cardSize.width, spacing: Self.spacing, screenWidth: screen.frame.width - 16)
+        let cols = ThumbnailLayout.columns(count: allWindows.count, itemWidth: Self.cardSize.width, spacing: Self.spacing, screenWidth: screen.frame.width - 16)
+        // Never taller than the space above the bar; extra windows stay in the right-click list.
+        let maxRows = max(1, Int((screen.frame.height - AppInfo.barHeight - 40) / (Self.cardSize.height + Self.spacing)))
+        let windows = Array(allWindows.prefix(maxRows * max(1, cols)))
         let rows = Int(ceil(Double(windows.count) / Double(max(1, cols))))
         let width = CGFloat(cols) * Self.cardSize.width + CGFloat(cols - 1) * Self.spacing + Self.padding * 2
         let height = CGFloat(rows) * Self.cardSize.height + CGFloat(rows - 1) * Self.spacing + Self.padding * 2

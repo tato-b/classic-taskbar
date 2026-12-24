@@ -88,7 +88,10 @@ final class TaskStripView: NSView {
         var mids: [CGFloat] = []
         var cx: CGFloat = 0
         for b in others { mids.append(cx + b.slot.width / 2); cx += b.slot.width }
-        let newIndex = TaskOrder.dropIndex(midpoints: mids, cursorX: button.frame.midX)
+        // Pinned buttons always come first, so keep the drop inside the dragged button's group.
+        let pinnedCount = others.filter { $0.item.isPinned }.count
+        var newIndex = TaskOrder.dropIndex(midpoints: mids, cursorX: button.frame.midX)
+        newIndex = button.item.isPinned ? min(newIndex, pinnedCount) : max(newIndex, pinnedCount)
         if newIndex != dropIndex {
             dropIndex = newIndex
             NSAnimationContext.runAnimationGroup { ctx in
