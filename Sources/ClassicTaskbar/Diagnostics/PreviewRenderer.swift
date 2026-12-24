@@ -14,9 +14,8 @@ enum PreviewRenderer {
 
         let services = AppServices(readOnly: true)
         if demo { loadDemo(services) } else { services.model.loadSnapshotNow() }
-        services.tray.refreshVolume()
-        services.tray.refreshBattery()
-        services.tray.refreshInput()
+        services.tray.start()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.5)) // let the network monitor report
 
         var written: [String] = []
         func save(_ view: NSView, _ name: String) {
