@@ -47,7 +47,7 @@ Not affiliated with Microsoft or Apple. It uses no Microsoft logos, fonts, icons
   - input language: `ENG` / `KA` / `RU`, with a second line (`US` / `ABC`) when two layouts share a language. A click lists your keyboard layouts to switch, and scrolling cycles through them.
   - a two-line clock (time over date), with a full-date tooltip and a calendar flyout (live seconds, month navigation)
   - a notifications button (see known gaps)
-- **Show Desktop sliver** at the far right edge. The first click hides every visible app. The second click unhides exactly those apps and reactivates the one you were using. Activating something else in between resets it, as on Win10. The taskbar itself never hides.
+- **Show Desktop sliver** at the far right edge. The first click hides every app with a window open. The second click unhides exactly those apps, in the same order, and reactivates the one you were using. If you open something in between, the next click hides that too, and the one after brings everything back. The taskbar itself never hides. macOS doesn't let menu bar apps be hidden, so a window of one of those stays.
 - **Right-click on empty taskbar space**: Task Manager (Activity Monitor), Search options, Show Task View button, Show the desktop, Lock the taskbar, Taskbar settings, and Quit. Right-click the Start button for a Win+X–style menu.
 - **Settings window**:
   - which displays get a bar

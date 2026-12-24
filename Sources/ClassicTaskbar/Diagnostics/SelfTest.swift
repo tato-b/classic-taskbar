@@ -323,17 +323,33 @@ enum SelfTest {
 
     private static func showDesktop() {
         section("Show Desktop")
+        func click(_ s: inout ShowDesktopState, _ visible: [Int32], active: Int32? = nil) -> ShowDesktopState.Action {
+            s.toggle(visiblePIDs: visible, openPIDs: visible, activePID: active)
+        }
         var s = ShowDesktopState()
-        check(s.toggle(visiblePIDs: [], activePID: nil) == .none && !s.isShowingDesktop, "nothing visible -> no-op")
-        check(s.toggle(visiblePIDs: [1, 2, 3], activePID: 2) == .hide([1, 2, 3]), "first click hides visible apps")
-        check(s.isShowingDesktop, "state remembers")
+        check(click(&s, []) == .none && !s.isShowingDesktop(openPIDs: []), "nothing visible -> no-op")
+        check(click(&s, [1, 2, 3], active: 2) == .hide([1, 2, 3]), "first click hides visible apps")
+        check(s.isShowingDesktop(openPIDs: []), "state remembers")
         s.appTerminated(3)
-        check(s.toggle(visiblePIDs: [], activePID: nil) == .restore([1, 2], reactivate: 2), "second click restores exactly those apps")
-        check(!s.isShowingDesktop, "state cleared after restore")
-        _ = s.toggle(visiblePIDs: [4], activePID: 9)
+        check(click(&s, []) == .restore([2, 1], reactivate: 2), "second click restores exactly those apps, back to front")
+        check(!s.isShowingDesktop(openPIDs: []), "state cleared after restore")
+        _ = click(&s, [4], active: 9)
         check(s.previouslyActivePID == nil, "active app outside the hidden set isn't reactivated")
-        s.reset()
-        check(s.toggle(visiblePIDs: [5], activePID: 5) == .hide([5]), "after reset the next click hides again")
+
+        s = ShowDesktopState()
+        _ = click(&s, [1, 2, 3], active: 1)
+        check(click(&s, [3]) == .restore([3, 2, 1], reactivate: 1), "an app that refused to hide doesn't block restoring")
+        _ = click(&s, [1, 2, 3], active: 1)
+        s.appUnhidden(3)
+        check(!s.isShowingDesktop(openPIDs: [3]), "an app the user brought back is hidden by the next click")
+        check(click(&s, [3], active: 3) == .hide([3]), "only that app is left to hide")
+        check(click(&s, []) == .restore([2, 1, 3], reactivate: 3), "and the apps hidden earlier still come back")
+        _ = click(&s, [1, 2])
+        check(click(&s, [7], active: 7) == .hide([7]), "a newly opened app is hidden too")
+        check(click(&s, []) == .restore([2, 1, 7], reactivate: 7), "nothing is forgotten")
+        _ = s.toggle(visiblePIDs: [5, 6], openPIDs: [5], activePID: 5)
+        check(s.toggle(visiblePIDs: [8], openPIDs: [], activePID: nil) == .restore([6, 5], reactivate: 5),
+              "windowless apps don't stop the second click from restoring")
     }
 
     // MARK: Geometry

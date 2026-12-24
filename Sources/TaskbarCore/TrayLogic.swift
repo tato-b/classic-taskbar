@@ -236,43 +236,52 @@ public enum CalendarGrid {
 
 // MARK: - Show Desktop
 
-/// The Show Desktop sliver: first click hides every visible app, the second click restores
-/// exactly those apps. Any other app activity in between resets it (as on Win10).
+/// The Show Desktop sliver: the first click hides every visible app, the second restores exactly
+/// those apps. The list is only ever cleared by restoring it, so no app stays hidden for good
+/// because something else came to the front in between.
 public struct ShowDesktopState: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
         case none
+        /// Front to back.
         case hide([Int32])
+        /// Back to front, so that unhiding in this order rebuilds the old stacking.
         case restore([Int32], reactivate: Int32?)
     }
 
+    /// Apps this button hid, front to back.
     public private(set) var hiddenPIDs: [Int32] = []
     public private(set) var previouslyActivePID: Int32?
 
     public init() {}
 
-    public var isShowingDesktop: Bool { !hiddenPIDs.isEmpty }
+    /// True if the next click brings the hidden apps back. `openPIDs` are the apps with a window
+    /// on the desktop: one that isn't in the list was opened or brought back by the user, so the
+    /// next click clears the desktop again. One that is in the list just refused to hide.
+    public func isShowingDesktop(openPIDs: [Int32]) -> Bool {
+        !hiddenPIDs.isEmpty && openPIDs.allSatisfy(hiddenPIDs.contains)
+    }
 
-    public mutating func toggle(visiblePIDs: [Int32], activePID: Int32?) -> Action {
-        if isShowingDesktop {
-            let restore = hiddenPIDs
-            let active = previouslyActivePID
-            reset()
-            return .restore(restore, reactivate: active)
+    /// `visiblePIDs` are all apps to hide, front to back; `openPIDs` is described above.
+    public mutating func toggle(visiblePIDs: [Int32], openPIDs: [Int32], activePID: Int32?) -> Action {
+        if isShowingDesktop(openPIDs: openPIDs) {
+            let action = Action.restore(hiddenPIDs.reversed(), reactivate: previouslyActivePID)
+            hiddenPIDs = []
+            previouslyActivePID = nil
+            return action
         }
         guard !visiblePIDs.isEmpty else { return .none }
-        hiddenPIDs = visiblePIDs
-        previouslyActivePID = activePID.flatMap { visiblePIDs.contains($0) ? $0 : nil }
+        hiddenPIDs = visiblePIDs + hiddenPIDs.filter { !visiblePIDs.contains($0) }
+        if let activePID, visiblePIDs.contains(activePID) { previouslyActivePID = activePID }
         return .hide(visiblePIDs)
     }
 
-    /// The user unhid or activated something on their own: forget what to restore.
-    public mutating func reset() {
-        hiddenPIDs = []
-        previouslyActivePID = nil
-    }
+    /// The user brought an app back on their own.
+    public mutating func appUnhidden(_ pid: Int32) { forget(pid) }
 
     /// An app quit: drop it from the restore list.
-    public mutating func appTerminated(_ pid: Int32) {
+    public mutating func appTerminated(_ pid: Int32) { forget(pid) }
+
+    private mutating func forget(_ pid: Int32) {
         hiddenPIDs.removeAll { $0 == pid }
         if previouslyActivePID == pid { previouslyActivePID = nil }
     }
