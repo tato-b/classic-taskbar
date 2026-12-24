@@ -113,8 +113,11 @@ public struct AXWindowRecord: Equatable, Sendable {
     }
 
     /// Standard document windows and dialogs get buttons; palettes, sheets and popovers don't.
+    /// Tiny windows (helper or overlay windows that still report a standard subrole) are
+    /// skipped, using the same size floor as the CoreGraphics filter.
     public var isTaskWindow: Bool {
-        guard let s = subrole else { return frame.width >= 100 && frame.height >= 50 }
+        guard frame.width >= 100 && frame.height >= 50 else { return false }
+        guard let s = subrole else { return true }
         return s == "AXStandardWindow" || s == "AXDialog"
     }
 }

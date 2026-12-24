@@ -165,6 +165,9 @@ enum SelfTest {
               "parses a CGWindowList dictionary")
         check(CGWindowRecord(dictionary: ["kCGWindowLayer": 0]) == nil, "rejects dictionaries without ID/PID")
 
+        let tiny = AXWindowRecord(windowID: 50, pid: 1, title: "", subrole: "AXStandardWindow", isMinimized: false, frame: CGRect(x: 0, y: 0, width: 84, height: 77))
+        check(!tiny.isTaskWindow, "tiny 'standard' helper windows are skipped")
+
         let noID = [AXWindowRecord(windowID: nil, pid: 3, title: "T", subrole: "AXStandardWindow", isMinimized: false, frame: CGRect(x: 0, y: 0, width: 500, height: 500))]
         let cg3 = [CGWindowRecord(id: 40, pid: 3, layer: 0, alpha: 1, bounds: CGRect(x: 0, y: 0, width: 500, height: 500), title: "T", ownerName: "C", isOnScreen: false)]
         check(WindowMerger.merge(ax: noID, axPIDs: [3], cg: cg3, regularPIDs: regular).count == 1, "dedupes by title when the AX window has no ID")
