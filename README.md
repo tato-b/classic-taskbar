@@ -173,3 +173,34 @@ Resources/Info.plist            Bundle template (LSUIElement, usage strings)
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Stable signing (keep permissions across rebuilds)
+
+An ad-hoc signature changes with every build, so macOS forgets the Accessibility and
+Screen Recording grants after each rebuild. If your login keychain has a code-signing
+identity named **Classic Taskbar Local Signing**, `scripts/build-app.sh` signs with it
+instead, and the grants survive rebuilds. To create one (self-signed, local only):
+
+```sh
+cat > cert.cnf <<'CNF'
+[req]
+distinguished_name = dn
+x509_extensions = ext
+prompt = no
+[dn]
+CN = Classic Taskbar Local Signing
+[ext]
+basicConstraints = critical,CA:false
+keyUsage = critical,digitalSignature
+extendedKeyUsage = critical,codeSigning
+CNF
+/usr/bin/openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -config cert.cnf
+P=$(/usr/bin/openssl rand -hex 12)
+/usr/bin/openssl pkcs12 -export -inkey key.pem -in cert.pem -out id.p12 -passout pass:$P -name "Classic Taskbar Local Signing"
+security import id.p12 -k ~/Library/Keychains/login.keychain-db -P $P -T /usr/bin/codesign
+rm key.pem id.p12 cert.cnf
+```
+
+The certificate doesn't need to be trusted. After switching from ad-hoc signing, remove
+the old Classic Taskbar entries once (`tccutil reset Accessibility io.github.tato-b.ClassicTaskbar`,
+same for `ScreenCapture`) and grant again. Set `SIGN_IDENTITY_NAME` to use another identity.

@@ -49,8 +49,18 @@ rm -rf "$ICONSET"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 rm -rf "$ICONSET"
 
-echo "==> Signing (ad-hoc)"
-codesign --force --sign - --identifier "$BUNDLE_ID" --timestamp=none "$APP"
+# Sign with a local self-signed certificate when one exists, so macOS keeps the
+# Accessibility / Screen Recording grants across rebuilds (an ad-hoc signature changes
+# with every build, and macOS then forgets the grants). See README, "Stable signing".
+SIGN_IDENTITY_NAME="${SIGN_IDENTITY_NAME:-Classic Taskbar Local Signing}"
+SIGN_HASH="$(security find-identity -p codesigning 2>/dev/null | awk -v n="\"$SIGN_IDENTITY_NAME\"" 'index($0, n) { print $2; exit }')"
+if [ -n "$SIGN_HASH" ]; then
+    echo "==> Signing with \"$SIGN_IDENTITY_NAME\""
+    codesign --force --sign "$SIGN_HASH" --identifier "$BUNDLE_ID" --timestamp=none "$APP"
+else
+    echo "==> Signing (ad-hoc; permissions reset on every rebuild)"
+    codesign --force --sign - --identifier "$BUNDLE_ID" --timestamp=none "$APP"
+fi
 codesign --verify --strict --verbose=1 "$APP"
 
 echo "==> Done: $APP"
