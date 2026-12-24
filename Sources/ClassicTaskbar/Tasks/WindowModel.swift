@@ -1,0 +1,260 @@
+import AppKit
+import TaskbarCore
+
+extension Notification.Name {
+    static let taskbarItemsChanged = Notification.Name("ClassicTaskbar.itemsChanged")
+}
+
+/// The live list of taskbar items. Event-driven: NSWorkspace notifications and per-app AX
+/// observers trigger a coalesced rescan. A slow fallback timer runs only while Accessibility
+/// isn't granted (there's no other way to notice new windows then).
+@MainActor
+final class WindowModel {
+    let settings: SettingsController
+    private(set) var items: [TaskItem] = []
+    private(set) var scan = WindowScanResult()
+    private var sessionOrder: [String] = []
+    private var observers: [pid_t: AppObserver] = [:]
+    private var pendingRefresh: DispatchWorkItem?
+    private var refreshInFlight = false
+    private var refreshAgain = false
+    private var fallbackTimer: Timer?
+    private var axTrusted = AX.isTrusted
+    private let scanQueue = DispatchQueue(label: "ClassicTaskbar.windowScan", qos: .userInitiated)
+
+    init(settings: SettingsController) {
+        self.settings = settings
+    }
+
+    func start() {
+        AX.configureTimeout()
+        let ws = NSWorkspace.shared.notificationCenter
+        let names: [Notification.Name] = [
+            NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification,
+            NSWorkspace.didActivateApplicationNotification, NSWorkspace.didHideApplicationNotification,
+            NSWorkspace.didUnhideApplicationNotification, NSWorkspace.activeSpaceDidChangeNotification,
+            NSWorkspace.didWakeNotification,
+        ]
+        for name in names {
+            ws.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                MainActor.assumeIsolated { self?.workspaceEvent(note) }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: .taskbarPinnedChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleRefresh(delay: 0) }
+        }
+        // Fires when any app's Accessibility permission changes, including ours.
+        DistributedNotificationCenter.default().addObserver(forName: Notification.Name("com.apple.accessibility.api"), object: nil, queue: .main) { [weak self] _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated { self?.accessibilityMaybeChanged() }
+            }
+        }
+        syncObservers()
+        updateFallbackTimer()
+        scheduleRefresh(delay: 0)
+    }
+
+    // MARK: Events
+
+    private func workspaceEvent(_ note: Notification) {
+        let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        switch note.name {
+        case NSWorkspace.didLaunchApplicationNotification:
+            if let app { attachObserver(app, retry: 2) }
+        case NSWorkspace.didTerminateApplicationNotification:
+            if let app { observers[app.processIdentifier] = nil }
+        default:
+            break
+        }
+        // Activation changes only the highlight, so refresh almost immediately.
+        scheduleRefresh(delay: note.name == NSWorkspace.didActivateApplicationNotification ? 0.02 : 0.12)
+    }
+
+    func accessibilityMaybeChanged() {
+        let now = AX.isTrusted
+        guard now != axTrusted else { return }
+        axTrusted = now
+        observers.removeAll()
+        syncObservers()
+        updateFallbackTimer()
+        scheduleRefresh(delay: 0)
+        NotificationCenter.default.post(name: .taskbarPermissionsChanged, object: nil)
+    }
+
+    private func updateFallbackTimer() {
+        fallbackTimer?.invalidate()
+        fallbackTimer = nil
+        guard !axTrusted else { return }
+        fallbackTimer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scheduleRefresh(delay: 0) }
+        }
+        fallbackTimer?.tolerance = 1
+    }
+
+    private func syncObservers() {
+        guard axTrusted else { return }
+        for app in WindowScanner.regularApps() where observers[app.processIdentifier] == nil {
+            attachObserver(app, retry: 0)
+        }
+    }
+
+    private func attachObserver(_ app: NSRunningApplication, retry: Int) {
+        guard axTrusted, app.activationPolicy == .regular || app.activationPolicy == .accessory else { return }
+        let pid = app.processIdentifier
+        if let obs = AppObserver(pid: pid, onEvent: { [weak self] in
+            MainActor.assumeIsolated { self?.scheduleRefresh(delay: 0.08) }
+        }) {
+            observers[pid] = obs
+        } else if retry > 0 {
+            // A freshly launched app may not answer AX yet.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, !app.isTerminated, self.observers[pid] == nil else { return }
+                    self.attachObserver(app, retry: retry - 1)
+                    self.scheduleRefresh(delay: 0)
+                }
+            }
+        }
+    }
+
+    // MARK: Refresh
+
+    func scheduleRefresh(delay: TimeInterval) {
+        pendingRefresh?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+        pendingRefresh = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func refresh() {
+        if refreshInFlight { refreshAgain = true; return }
+        refreshInFlight = true
+        let apps = WindowScanner.regularApps()
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let infos = apps.map { WindowScanner.info(for: $0, frontmostPID: frontPID) }
+        let pids = infos.map(\.pid)
+        let useAX = axTrusted
+        scanQueue.async { [weak self] in
+            let result = WindowScanner.scan(regularPIDs: pids, useAX: useAX)
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.apply(result, running: infos)
+                    self.refreshInFlight = false
+                    if self.refreshAgain {
+                        self.refreshAgain = false
+                        self.scheduleRefresh(delay: 0.05)
+                    }
+                }
+            }
+        }
+    }
+
+    private func apply(_ result: WindowScanResult, running: [RunningAppInfo]) {
+        scan = result
+        watchWindows(result)
+        let pinnedKeys = Set(settings.pinned.map(\.key))
+        var seen = Set<String>()
+        let unpinned = running.map(\.key).filter { !pinnedKeys.contains($0) && seen.insert($0).inserted }
+        sessionOrder = TaskOrder.updatedSessionOrder(sessionOrder, runningUnpinnedKeys: unpinned)
+        let newItems = TaskListBuilder.build(pinned: settings.pinned, running: running, windows: result.windows, sessionOrder: sessionOrder)
+        guard newItems != items else { return }
+        items = newItems
+        NotificationCenter.default.post(name: .taskbarItemsChanged, object: self)
+    }
+
+    private func watchWindows(_ result: WindowScanResult) {
+        guard axTrusted else { return }
+        var live: [pid_t: Set<CGWindowID>] = [:]
+        for w in result.windows where w.id != 0 {
+            live[w.pid, default: []].insert(w.id)
+            if let element = result.elementsByID[w.id] { observers[w.pid]?.watch(window: element, id: w.id) }
+        }
+        for (pid, obs) in observers { obs.forget(windowsNotIn: live[pid] ?? []) }
+    }
+
+    // MARK: Ordering
+
+    /// Applies a drag-reorder: pinned order is saved, unpinned order kept for this session.
+    func applyVisibleOrder(_ keys: [String]) {
+        let split = TaskOrder.split(visibleOrder: keys, pinned: settings.pinned)
+        sessionOrder = split.session + sessionOrder.filter { !split.session.contains($0) }
+        if split.pinned != settings.pinned {
+            settings.setPinned(split.pinned) // triggers a refresh through the notification
+        } else {
+            items = TaskListBuilder.build(pinned: settings.pinned, running: currentRunning(), windows: scan.windows, sessionOrder: sessionOrder)
+            NotificationCenter.default.post(name: .taskbarItemsChanged, object: self)
+        }
+    }
+
+    private func currentRunning() -> [RunningAppInfo] {
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        return WindowScanner.regularApps().map { WindowScanner.info(for: $0, frontmostPID: front) }
+    }
+
+    func item(forKey key: String) -> TaskItem? { items.first { $0.key == key } }
+
+    func runningApps(for item: TaskItem) -> [NSRunningApplication] {
+        item.pids.compactMap { NSRunningApplication(processIdentifier: $0) }
+    }
+}
+
+/// One AXObserver per app, watching window lifecycle events.
+final class AppObserver {
+    private let observer: AXObserver
+    private let element: AXUIElement
+    private let box: CallbackBox
+
+    private final class CallbackBox {
+        let onEvent: () -> Void
+        init(_ f: @escaping () -> Void) { onEvent = f }
+    }
+
+    private static let notifications = [
+        kAXWindowCreatedNotification, kAXUIElementDestroyedNotification, kAXFocusedWindowChangedNotification,
+        kAXMainWindowChangedNotification, kAXWindowMiniaturizedNotification, kAXWindowDeminiaturizedNotification,
+        kAXApplicationHiddenNotification, kAXApplicationShownNotification, kAXTitleChangedNotification,
+    ]
+
+    init?(pid: pid_t, onEvent: @escaping () -> Void) {
+        var obs: AXObserver?
+        let callback: AXObserverCallback = { _, _, _, refcon in
+            guard let refcon else { return }
+            Unmanaged<CallbackBox>.fromOpaque(refcon).takeUnretainedValue().onEvent()
+        }
+        guard AXObserverCreate(pid, callback, &obs) == .success, let obs else { return nil }
+        self.observer = obs
+        self.element = AXUIElementCreateApplication(pid)
+        self.box = CallbackBox(onEvent)
+        let refcon = Unmanaged.passUnretained(box).toOpaque()
+        var any = false
+        for n in Self.notifications {
+            let err = AXObserverAddNotification(obs, element, n as CFString, refcon)
+            if err == .success || err == .notificationAlreadyRegistered { any = true }
+        }
+        guard any else { return nil }
+        CFRunLoopAddSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(obs), .commonModes)
+    }
+
+    private var watchedWindows = Set<CGWindowID>()
+
+    /// Window-level events (close, retitle) are delivered only when registered on the window.
+    func watch(window: AXUIElement, id: CGWindowID) {
+        guard watchedWindows.insert(id).inserted else { return }
+        let refcon = Unmanaged.passUnretained(box).toOpaque()
+        for n in [kAXUIElementDestroyedNotification, kAXTitleChangedNotification] {
+            AXObserverAddNotification(observer, window, n as CFString, refcon)
+        }
+    }
+
+    func forget(windowsNotIn live: Set<CGWindowID>) {
+        watchedWindows.formIntersection(live)
+    }
+
+    deinit {
+        for n in Self.notifications { AXObserverRemoveNotification(observer, element, n as CFString) }
+        CFRunLoopRemoveSource(CFRunLoopGetMain(), AXObserverGetRunLoopSource(observer), .commonModes)
+    }
+}
