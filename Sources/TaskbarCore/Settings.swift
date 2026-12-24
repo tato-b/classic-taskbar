@@ -41,11 +41,12 @@ public enum SearchStyle: String, Codable, CaseIterable, Sendable {
 
 /// Tray items the user may move into the overflow (chevron) menu.
 public enum TrayItemKind: String, Codable, CaseIterable, Sendable {
-    case network, volume, battery, input, notifications
+    case network, bluetooth, volume, battery, input, notifications
 
     public var title: String {
         switch self {
         case .network: return "Network"
+        case .bluetooth: return "Bluetooth"
         case .volume: return "Volume"
         case .battery: return "Battery"
         case .input: return "Input language"

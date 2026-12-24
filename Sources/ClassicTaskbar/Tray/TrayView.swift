@@ -8,6 +8,7 @@ final class TrayView: NSView {
     private let services: AppServices
     private let chevron = GlyphButton(symbol: "chevron.up", size: 11, tooltip: "Show hidden icons")
     private let network = GlyphButton(symbol: "wifi", size: 15)
+    private let bluetooth = GlyphButton(symbol: "circle", size: 15, tooltip: "Bluetooth")
     private let volume = GlyphButton(symbol: "speaker.wave.2.fill", size: 14)
     private let battery = GlyphButton(symbol: "battery.100", size: 17)
     private let input = TextButton()
@@ -22,10 +23,12 @@ final class TrayView: NSView {
         input.secondaryFont = NSFont.systemFont(ofSize: 9, weight: .regular)
         clock.font = Theme.clockFont
         clock.secondaryFont = Theme.clockFont
-        for v in [chevron, network, volume, battery, input, clock, notifications] as [HoverView] { addSubview(v) }
+        for v in [chevron, network, bluetooth, volume, battery, input, clock, notifications] as [HoverView] { addSubview(v) }
 
         chevron.onClick = { [weak self] _ in self?.showOverflowMenu() }
         network.onClick = { _ in TrayActions.openNetworkSettings() }
+        bluetooth.image = NSImage.bluetoothRune()
+        bluetooth.onClick = { [weak self] _ in self?.showBluetoothMenu() }
         volume.onClick = { [weak self] _ in self?.toggleVolumeFlyout() }
         volume.onScroll = { [weak self] e in self?.services.tray.scrollVolume(e) }
         volume.onMiddleClick = { [weak self] _ in self?.services.tray.toggleMute() }
@@ -58,6 +61,7 @@ final class TrayView: NSView {
         var list: [(HoverView, CGFloat)] = []
         if !h.isEmpty { list.append((chevron, 24)) }
         if !h.contains(.network) { list.append((network, 30)) }
+        if !h.contains(.bluetooth) { list.append((bluetooth, 30)) }
         if !h.contains(.volume) { list.append((volume, 30)) }
         if !h.contains(.battery), services.tray.batteryState != nil { list.append((battery, 32)) }
         if !h.contains(.input) { list.append((input, max(36, input.preferredWidth(padding: 6)))) }
@@ -90,6 +94,11 @@ final class TrayView: NSView {
             network.image = NSImage.glyph(NetworkLogic.symbolName(kind: kind), size: 15)
         }
         network.toolTip = NetworkLogic.tooltip(kind: kind, interfaceName: tray.network.interfaceName)
+        // Bluetooth (state is read only once macOS has granted access, so no surprise prompt)
+        if BluetoothService.isAuthorized, let on = BluetoothService.isPoweredOn {
+            bluetooth.image = NSImage.bluetoothRune(dimmed: !on)
+            bluetooth.toolTip = on ? "Bluetooth: On" : "Bluetooth: Off"
+        }
         // Volume
         if let v = tray.volume {
             volume.image = NSImage.glyph(VolumeMath.symbolName(volume: v.volume, muted: v.muted), size: 14)
@@ -174,6 +183,56 @@ final class TrayView: NSView {
         services.tray.selectInput(id: next.id)
     }
 
+    /// Win10-style Bluetooth menu: on/off, paired devices (click to connect or disconnect),
+    /// and links to Bluetooth settings.
+    private func showBluetoothMenu(from anchor: HoverView? = nil) {
+        FlyoutManager.shared.dismiss()
+        let anchor = anchor ?? bluetooth
+        let menu = NSMenu()
+        menu.appearance = Theme.darkAppearance
+        menu.autoenablesItems = false
+
+        if BluetoothService.isDenied {
+            let info = NSMenuItem(title: "Bluetooth access is off for Classic Taskbar", action: nil, keyEquivalent: "")
+            info.isEnabled = false
+            menu.addItem(info)
+            menu.addItem(ClosureMenuItem(title: "Open Privacy settings…") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") { NSWorkspace.shared.open(url) }
+            })
+        } else {
+            // The first call here may show macOS's Bluetooth permission prompt.
+            let on = BluetoothService.isPoweredOn
+            let header = NSMenuItem(title: on == false ? "Bluetooth: Off" : "Bluetooth: On", action: nil, keyEquivalent: "")
+            header.isEnabled = false
+            menu.addItem(header)
+            if BluetoothService.canTogglePower, let on {
+                menu.addItem(ClosureMenuItem(title: on ? "Turn Bluetooth off" : "Turn Bluetooth on") {
+                    BluetoothService.setPowered(!on)
+                })
+            }
+            if on != false {
+                menu.addItem(.separator())
+                let devices = BluetoothService.pairedDevices()
+                if devices.isEmpty {
+                    let none = NSMenuItem(title: "No paired devices", action: nil, keyEquivalent: "")
+                    none.isEnabled = false
+                    menu.addItem(none)
+                }
+                for d in devices {
+                    let item = ClosureMenuItem(title: d.name) { BluetoothService.toggleConnection(d) }
+                    item.state = d.connected ? .on : .off
+                    item.toolTip = d.connected ? "Connected. Click to disconnect." : "Click to connect."
+                    menu.addItem(item)
+                }
+            }
+        }
+        menu.addItem(.separator())
+        menu.addItem(ClosureMenuItem(title: "Add a Bluetooth device…") { BluetoothService.openSettings() })
+        menu.addItem(ClosureMenuItem(title: "Bluetooth settings…") { BluetoothService.openSettings() })
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: anchor.bounds.height + 4), in: anchor)
+        refresh()
+    }
+
     private func showOverflowMenu() {
         FlyoutManager.shared.dismiss()
         let tray = services.tray
@@ -205,6 +264,10 @@ final class TrayView: NSView {
                 }
             case .notifications:
                 add("Notifications", "text.bubble") { TrayActions.openNotificationCenter() }
+            case .bluetooth:
+                let item = ClosureMenuItem(title: "Bluetooth…") { [weak self] in self?.showBluetoothMenu(from: self?.chevron) }
+                item.image = NSImage.bluetoothRune(height: 14)
+                menu.addItem(item)
             }
         }
         menu.addItem(.separator())

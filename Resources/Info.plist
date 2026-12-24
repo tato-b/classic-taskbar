@@ -34,6 +34,8 @@
 	<string>NSApplication</string>
 	<key>NSScreenCaptureUsageDescription</key>
 	<string>Classic Taskbar shows a live thumbnail of each window when you hover a taskbar button. Previews are kept in memory for a few seconds and never saved.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Classic Taskbar shows your paired Bluetooth devices in the notification area so you can connect or disconnect them.</string>
 	<key>NSAppleEventsUsageDescription</key>
 	<string>Classic Taskbar asks macOS to restart, shut down, log out or sleep when you choose those in the Start menu.</string>
 	<key>NSHumanReadableCopyright</key>

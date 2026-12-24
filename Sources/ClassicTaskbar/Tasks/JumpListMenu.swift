@@ -2,7 +2,7 @@ import AppKit
 import TaskbarCore
 
 /// The right-click menu on a taskbar button, shaped like a Win10 jump list:
-/// window list, app name (launch / new window), Pin/Unpin, Close window / Close all windows.
+/// window list, app name (launch / new window), Pin/Unpin, Close window, Quit.
 @MainActor
 enum JumpListMenu {
     static func make(item: TaskItem, window: WindowInfo?, services: AppServices) -> NSMenu {
@@ -52,11 +52,10 @@ enum JumpListMenu {
                     }
                 }
                 menu.addItem(close)
-            } else {
-                menu.addItem(ClosureMenuItem(title: item.windows.isEmpty ? "Quit" : "Close all windows") {
-                    TaskActions.quit(item, model: model)
-                })
             }
+            // Always offer a full quit: closing the last window leaves most Mac apps running.
+            menu.addItem(.separator())
+            menu.addItem(ClosureMenuItem(title: "Quit \(item.name)") { TaskActions.quit(item, model: model) })
         }
         return menu
     }
