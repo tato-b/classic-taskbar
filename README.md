@@ -203,4 +203,4 @@ rm key.pem id.p12 cert.cnf
 
 The certificate doesn't need to be trusted. After switching from ad-hoc signing, remove
 the old Classic Taskbar entries once (`tccutil reset Accessibility io.github.tato-b.ClassicTaskbar`,
-same for `ScreenCapture`) and grant again. Set `SIGN_IDENTITY_NAME` to use another identity.
+same for `ScreenCapture`) and grant again. A new bundle ID also needs both grants again, and "Launch at login" turned off and on once. Set `SIGN_IDENTITY_NAME` to use another identity.
