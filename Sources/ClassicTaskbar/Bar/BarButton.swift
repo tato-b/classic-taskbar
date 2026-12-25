@@ -3,6 +3,7 @@ import AppKit
 /// Base for everything clickable on the bar: hover/pressed backgrounds, first-mouse clicks
 /// (the bar never takes focus), and left/right/middle/scroll callbacks.
 class HoverView: NSView {
+    var onPress: (() -> Void)?
     var onClick: ((NSEvent) -> Void)?
     var onRightClick: ((NSEvent) -> Void)?
     var onMiddleClick: ((NSEvent) -> Void)?
@@ -45,7 +46,10 @@ class HoverView: NSView {
     override func mouseEntered(with event: NSEvent) { isHovered = true }
     override func mouseExited(with event: NSEvent) { isHovered = false; isPressed = false }
 
-    override func mouseDown(with event: NSEvent) { isPressed = true }
+    override func mouseDown(with event: NSEvent) {
+        isPressed = true
+        onPress?()
+    }
 
     override func mouseUp(with event: NSEvent) {
         let inside = bounds.contains(convert(event.locationInWindow, from: nil))

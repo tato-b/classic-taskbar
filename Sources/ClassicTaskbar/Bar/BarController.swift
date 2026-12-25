@@ -123,6 +123,10 @@ extension BarController: TaskButtonDelegate {
         let model = services.model
         guard let item = model.item(forKey: button.slot.itemKey) else { return }
 
+        if let window = singleWindow(button, item), MinimizeAnimator.shared.reverse(window.id) {
+            services.thumbnails.dismiss() // clicked again while its window is still moving
+            return
+        }
         if let window = button.slotWindow {
             // Uncombined: the button is one window.
             services.thumbnails.dismiss()
@@ -152,6 +156,27 @@ extension BarController: TaskButtonDelegate {
         } else {
             TaskActions.activate(item, model: model)
         }
+    }
+
+    /// Takes the pictures for the minimize animation while the button is still down.
+    func taskButtonPressed(_ button: TaskButton) {
+        guard let item = services.model.item(forKey: button.slot.itemKey), !item.isHidden,
+              let window = singleWindow(button, item), window.isMinimized || (item.isActive && window.isOnScreen) else { return }
+        TaskActions.prepare(window, model: services.model)
+    }
+
+    /// The window a plain click on this button is about, if it's about just one.
+    private func singleWindow(_ button: TaskButton, _ item: TaskItem) -> WindowInfo? {
+        button.slotWindow ?? (item.windows.count == 1 ? item.windows.first : nil)
+    }
+
+    /// Where a window's button is on this display, in screen coordinates.
+    func taskButtonFrame(window: CGWindowID, pid: pid_t) -> NSRect? {
+        let buttons = content.strip.buttons.filter { $0.item.pids.contains(pid) }
+        guard let button = buttons.first(where: { $0.slotWindow?.id == window }) ?? buttons.first,
+              let bar = button.window, let strip = button.superview else { return nil }
+        let visible = button.screenFrame.intersection(bar.convertToScreen(strip.convert(strip.bounds, to: nil)))
+        return visible.isEmpty ? nil : visible
     }
 
     private func focusedWindowID(_ item: TaskItem) -> UInt32? {

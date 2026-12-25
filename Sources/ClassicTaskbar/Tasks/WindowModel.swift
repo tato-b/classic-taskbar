@@ -180,6 +180,7 @@ final class WindowModel {
 
     private func apply(_ result: WindowScanResult, running: [RunningAppInfo]) {
         scan = result
+        MinimizeAnimator.shared.windowsChanged(minimized: Set(result.windows.filter(\.isMinimized).map(\.id)))
         let pinnedKeys = Set(settings.pinned.map(\.key))
         var seen = Set<String>()
         let unpinned = running.map(\.key).filter { !pinnedKeys.contains($0) && seen.insert($0).inserted }

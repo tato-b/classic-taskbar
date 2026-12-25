@@ -3,6 +3,7 @@ import TaskbarCore
 
 @MainActor
 protocol TaskButtonDelegate: AnyObject {
+    func taskButtonPressed(_ button: TaskButton)
     func taskButtonClicked(_ button: TaskButton, event: NSEvent)
     func taskButtonMiddleClicked(_ button: TaskButton)
     func taskButtonRightClicked(_ button: TaskButton, event: NSEvent)
@@ -129,6 +130,7 @@ final class TaskButton: HoverView {
         dragRefused = false
         mouseDownPoint = superview?.convert(event.locationInWindow, from: nil)
         dragOffset = (mouseDownPoint?.x ?? 0) - frame.minX
+        delegate?.taskButtonPressed(self)
     }
 
     override func mouseDragged(with event: NSEvent) {

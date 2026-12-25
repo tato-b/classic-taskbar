@@ -30,6 +30,7 @@ enum SelfTest {
         tray()
         clockAndCalendar()
         showDesktop()
+        minimizeAnimation()
         geometry()
         print("\n\(passed) passed, \(failed.count) failed")
         if !failed.isEmpty { print("Failures:\n  " + failed.joined(separator: "\n  ")) }
@@ -44,9 +45,11 @@ enum SelfTest {
         check(d.launchAtLogin == false, "launch at login is off by default")
         check(d.combineMode == .always, "default combine mode is 'always combine'")
         check(d.enabledDisplays == nil, "bars on every display by default")
+        check(d.animateMinimize, "minimize animation is on by default")
 
         var s = d
         s.combineMode = .whenFull
+        s.animateMinimize = false
         s.clockStyle = .h24
         s.enabledDisplays = ["A", "B"]
         s.hiddenTrayItems = [.battery]
@@ -55,6 +58,7 @@ enum SelfTest {
 
         let partial = #"{"smallIcons": true, "someFutureKey": 42}"#.data(using: .utf8)!
         let p = SettingsCodec.decodeSettings(partial)
+        check(p?.animateMinimize == true, "settings saved by an older version get the animation")
         check(p?.smallIcons == true && p?.combineMode == .always, "missing keys fall back to defaults, unknown keys ignored")
 
         let badEnum = #"{"combineMode": "sideways", "hiddenTrayItems": ["battery", "hologram"]}"#.data(using: .utf8)!
@@ -350,6 +354,47 @@ enum SelfTest {
         _ = s.toggle(visiblePIDs: [5, 6], openPIDs: [5], activePID: 5)
         check(s.toggle(visiblePIDs: [8], openPIDs: [], activePID: nil) == .restore([6, 5], reactivate: 5),
               "windowless apps don't stop the second click from restoring")
+    }
+
+    // MARK: Minimize animation
+
+    private static func minimizeAnimation() {
+        section("Minimize animation")
+        typealias A = MinimizeAnimation
+        check(A.Conditions().allow, "animates when nothing is in the way")
+        let blockers: [(String, (inout A.Conditions) -> Void)] = [
+            ("switched off", { $0.enabled = false }), ("no Accessibility", { $0.accessibility = false }),
+            ("no Screen Recording", { $0.screenRecording = false }), ("Reduce Motion", { $0.reduceMotion = true }),
+            ("full screen", { $0.fullScreen = true }), ("another Space or hidden", { $0.reachable = false }),
+        ]
+        for (name, block) in blockers {
+            var c = A.Conditions()
+            block(&c)
+            check(!c.allow, "macOS's own animation: \(name)")
+        }
+        let button = CGRect(x: -1000, y: 0, width: 48, height: 40)
+        let wide = A.target(window: CGRect(x: 0, y: 0, width: 960, height: 400), button: button)
+        check(wide == CGRect(x: -1000, y: 10, width: 48, height: 20), "a wide window fits the button's width")
+        let tall = A.target(window: CGRect(x: 5, y: 5, width: 400, height: 800), button: button)
+        check(tall == CGRect(x: -986, y: 0, width: 20, height: 40), "a tall window fits the button's height")
+        let window = CGRect(x: 100, y: 100, width: 200, height: 100)
+        check(A.sameFrame(window, window.offsetBy(dx: 1, dy: 0)) && !A.sameFrame(window, window.offsetBy(dx: 3, dy: 0)), "a moved window is noticed")
+        check(A.timeout < 1 && A.maxWait <= 0.1 && A.duration < A.timeout, "limits are short")
+
+        let t = Date()
+        var shelf = PictureShelf<String>(capacity: 2)
+        shelf.save("a", for: 1, at: t)
+        shelf.save("b", for: 2, at: t)
+        shelf.save("b2", for: 2, at: t)
+        check(shelf.ids == [1, 2] && shelf.picture(for: 2) == "b2", "a new picture replaces the window's old one")
+        shelf.save("c", for: 3, at: t)
+        check(shelf.ids == [2, 3] && shelf.picture(for: 1) == nil, "only a limited number is kept, the oldest goes first")
+        shelf.keepOnly(minimized: [], at: t.addingTimeInterval(0.5))
+        check(shelf.ids == [2, 3], "a window list from just before minimizing doesn't drop pictures")
+        shelf.keepOnly(minimized: [3], at: t.addingTimeInterval(2))
+        check(shelf.ids == [3], "a closed or restored window loses its picture")
+        shelf.remove(3)
+        check(shelf.ids.isEmpty, "a used picture is gone")
     }
 
     // MARK: Geometry

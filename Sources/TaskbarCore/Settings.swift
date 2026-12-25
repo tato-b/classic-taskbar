@@ -67,6 +67,7 @@ public struct TaskbarSettings: Codable, Equatable, Sendable {
     public var locked: Bool
     public var searchStyle: SearchStyle
     public var showTaskView: Bool
+    public var animateMinimize: Bool
     public var hiddenTrayItems: [TrayItemKind]
     public var permissionsExplained: Bool
 
@@ -79,6 +80,7 @@ public struct TaskbarSettings: Codable, Equatable, Sendable {
         locked: Bool = false,
         searchStyle: SearchStyle = .box,
         showTaskView: Bool = true,
+        animateMinimize: Bool = true,
         hiddenTrayItems: [TrayItemKind] = [],
         permissionsExplained: Bool = false
     ) {
@@ -90,6 +92,7 @@ public struct TaskbarSettings: Codable, Equatable, Sendable {
         self.locked = locked
         self.searchStyle = searchStyle
         self.showTaskView = showTaskView
+        self.animateMinimize = animateMinimize
         self.hiddenTrayItems = hiddenTrayItems
         self.permissionsExplained = permissionsExplained
     }
@@ -98,7 +101,7 @@ public struct TaskbarSettings: Codable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case enabledDisplays, combineMode, smallIcons, clockStyle, launchAtLogin
-        case locked, searchStyle, showTaskView, hiddenTrayItems, permissionsExplained
+        case locked, searchStyle, showTaskView, animateMinimize, hiddenTrayItems, permissionsExplained
     }
 
     public init(from decoder: Decoder) throws {
@@ -112,6 +115,7 @@ public struct TaskbarSettings: Codable, Equatable, Sendable {
         locked = (try? c.decodeIfPresent(Bool.self, forKey: .locked)) ?? d.locked
         searchStyle = (try? c.decodeIfPresent(SearchStyle.self, forKey: .searchStyle)) ?? d.searchStyle
         showTaskView = (try? c.decodeIfPresent(Bool.self, forKey: .showTaskView)) ?? d.showTaskView
+        animateMinimize = (try? c.decodeIfPresent(Bool.self, forKey: .animateMinimize)) ?? d.animateMinimize
         // Unknown tray item names (from a newer version) are dropped instead of failing.
         let rawTray = (try? c.decodeIfPresent([String].self, forKey: .hiddenTrayItems)) ?? []
         hiddenTrayItems = rawTray.compactMap(TrayItemKind.init(rawValue:))

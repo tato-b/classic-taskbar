@@ -30,6 +30,9 @@ final class ThumbnailController {
             self?.sticky = false
             self?.button = nil
         }
+        panel.onPress = { [weak self] window in
+            if let self, window.isMinimized { TaskActions.prepare(window, model: self.model) }
+        }
         panel.onActivate = { [weak self] window in self?.activate(window) }
         panel.onClose = { [weak self] window in self?.close(window) }
         itemsObserver = NotificationCenter.default.addObserver(forName: .taskbarItemsChanged, object: nil, queue: .main) { [weak self] _ in

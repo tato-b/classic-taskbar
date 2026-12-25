@@ -27,13 +27,27 @@ enum TaskActions {
     /// nothing else is visible, then activate.
     static func activate(_ item: TaskItem, model: WindowModel) {
         guard item.isRunning else { launch(item); return }
+        if let w = windowToRestore(item) {
+            restore(w, model: model) { activateNow(item, model: model) }
+        } else {
+            activateNow(item, model: model)
+        }
+    }
+
+    /// The minimized window that activating the app brings back: the last one, if no other
+    /// window is visible.
+    static func windowToRestore(_ item: TaskItem) -> WindowInfo? {
+        item.visibleWindows.isEmpty ? item.windows.last { $0.isMinimized } : nil
+    }
+
+    private static func activateNow(_ item: TaskItem, model: WindowModel) {
         let apps = model.runningApps(for: item)
         for app in apps where app.isHidden { app.unhide() }
 
         // An app with no windows needs the Dock-style reopen event (below) to get a new one;
         // making it frontmost through AX would only change the menu bar.
         if AX.isTrusted && !item.windows.isEmpty {
-            if item.visibleWindows.isEmpty, let w = item.windows.last(where: { $0.isMinimized }), let el = model.scan.element(for: w) {
+            if let w = windowToRestore(item), let el = model.scan.element(for: w) {
                 AX.raise(el)
             }
             let pid = apps.first(where: { app in item.windows.contains { $0.pid == app.processIdentifier } })?.processIdentifier
@@ -57,6 +71,14 @@ enum TaskActions {
 
     /// Raises one exact window (thumbnail click or per-window button).
     static func activate(window: WindowInfo, in item: TaskItem, model: WindowModel) {
+        if window.isMinimized {
+            restore(window, model: model) { activateNow(window: window, in: item, model: model) }
+        } else {
+            activateNow(window: window, in: item, model: model)
+        }
+    }
+
+    private static func activateNow(window: WindowInfo, in item: TaskItem, model: WindowModel) {
         let app = NSRunningApplication(processIdentifier: window.pid)
         if app?.isHidden == true { app?.unhide() }
         if AX.isTrusted, let el = model.scan.element(for: window) {
@@ -77,20 +99,68 @@ enum TaskActions {
         let apps = model.runningApps(for: item)
         if AX.isTrusted, let front = apps.first(where: { $0.isActive }) ?? apps.first,
            let focused = AX.focusedWindow(of: front.processIdentifier),
-           AX.bool(focused, kAXMinimizedAttribute) == false,
-           AX.minimize(focused) {
+           AX.bool(focused, kAXMinimizedAttribute) == false {
+            let id = AX.windowID(focused)
+            let window = item.windows.first { $0.id == id }
+            // If the window can't be minimized (dialogs, panels), hide the app.
+            minimize(focused, window: window, model: model) { for app in apps { app.hide() } }
             return
         }
-        // No AX, or the focused window can't be minimized (dialogs, panels): hide the app.
         for app in apps { app.hide() }
     }
 
     static func minimize(window: WindowInfo, model: WindowModel) {
-        if AX.isTrusted, let el = model.scan.element(for: window), AX.minimize(el) {
-            return
+        let hide = { _ = NSRunningApplication(processIdentifier: window.pid)?.hide() }
+        if AX.isTrusted, let el = model.scan.element(for: window) {
+            minimize(el, window: window, model: model, otherwise: hide)
         } else {
-            NSRunningApplication(processIdentifier: window.pid)?.hide()
+            hide()
         }
+    }
+
+    // MARK: Animated
+
+    /// Minimizes into the taskbar button when possible (see MinimizeAnimator).
+    private static func minimize(_ element: AXUIElement, window: WindowInfo?, model: WindowModel, otherwise fallback: @escaping () -> Void) {
+        let action = {
+            if AX.minimize(element) { return true }
+            fallback()
+            return false
+        }
+        guard let window else { _ = action(); return }
+        MinimizeAnimator.shared.minimize(animated(window, model), isFullScreen: AX.bool(element, "AXFullScreen") == true, action: action) {
+            var minimized = window
+            minimized.isMinimized = true
+            guard let item = model.items.first(where: { $0.pids.contains(window.pid) }) else { return }
+            activate(window: minimized, in: item, model: model)
+        }
+    }
+
+    private static func restore(_ window: WindowInfo, model: WindowModel, action: @escaping () -> Void) {
+        let element = AX.isTrusted ? model.scan.element(for: window) : nil
+        var frame: CGRect?
+        if let element, let p = AX.point(element, kAXPositionAttribute), let s = AX.size(element, kAXSizeAttribute) {
+            frame = CGRect(origin: p, size: s)
+        }
+        MinimizeAnimator.shared.restore(animated(window, model), frame: frame, action: action) {
+            var restored = window
+            restored.isMinimized = false
+            minimize(window: restored, model: model)
+        }
+    }
+
+    /// Called on mouse-down, when a click would minimize or restore this window.
+    static func prepare(_ window: WindowInfo, model: WindowModel) {
+        if window.isMinimized {
+            MinimizeAnimator.shared.prepareToRestore(animated(window, model))
+        } else {
+            MinimizeAnimator.shared.prepareToMinimize(animated(window, model))
+        }
+    }
+
+    private static func animated(_ window: WindowInfo, _ model: WindowModel) -> MinimizeAnimator.Window {
+        let siblings = model.scan.windows.filter { $0.pid == window.pid && $0.id != window.id }.map(\.id)
+        return .init(id: window.id, pid: window.pid, siblings: Set(siblings))
     }
 
     // MARK: Close / quit

@@ -147,6 +147,8 @@ struct SettingsView: View {
                     ForEach(SearchStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                 }
                 Toggle("Show Task View button", isOn: model.binding(\.showTaskView))
+                Toggle("Minimize windows into their taskbar button", isOn: model.binding(\.animateMinimize))
+                Text("For windows minimized and restored from the taskbar. Needs both permissions below.").font(.caption).foregroundStyle(.secondary)
             }
             Section("Displays") {
                 ForEach(model.displays) { d in

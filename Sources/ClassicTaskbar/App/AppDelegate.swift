@@ -16,6 +16,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
         services = AppServices()
+        let animator = MinimizeAnimator.shared
+        animator.environment.isEnabled = { [services] in services!.settings.settings.animateMinimize }
+        animator.environment.buttonFrame = { [weak self] window, pid, screen in
+            self?.bars.values.first { $0.screen.frame == screen.frame }?.taskButtonFrame(window: window, pid: pid)
+        }
         services.model.start()
         services.tray.start()
         rebuildBars()

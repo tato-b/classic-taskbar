@@ -34,6 +34,7 @@ Not affiliated with Microsoft or Apple. It uses no Microsoft logos, fonts, icons
     - activates it if it's in the background
     - minimizes the focused window (or hides the app) if it's already active
     - shows the window previews if the app has several windows (Ctrl+click cycles through the windows instead)
+  - Windows minimized from the taskbar shrink into their button and grow back out of it (see [Minimize animation](#minimize-animation)).
   - Hover shows window previews after a short delay. Click a preview to raise that exact window (AXRaise), click its ✕ or middle-click it to close that window.
   - Middle-click opens a new window: Cmd+N is sent to the app, or the app is launched if it isn't running.
   - Right-click opens a jump-list menu: the window list, the app name (new window), Pin/Unpin, and Close window or Close all windows (a normal quit, so apps can ask to save).
@@ -55,6 +56,7 @@ Not affiliated with Microsoft or Apple. It uses no Microsoft logos, fonts, icons
   - small buttons
   - search style
   - Task View button
+  - minimize animation
   - which tray icons show
   - 12/24-hour clock (or follow the system)
   - launch at login (off by default)
@@ -101,10 +103,20 @@ The taskbar works without any permission, with fewer features. On first launch, 
 | Permission | Where | What it enables |
 | --- | --- | --- |
 | **Accessibility** | System Settings › Privacy & Security › Accessibility | Raising the exact window you click, minimizing on click, closing windows from previews and the menu, listing minimized windows and window titles, middle-click Cmd+N, instant updates when windows open or close (AX observers), and Esc closing flyouts when focus is elsewhere. Without it the app falls back to hiding/unhiding whole apps and a 3-second refresh. |
-| **Screen Recording** | System Settings › Privacy & Security › Screen & System Audio Recording | Window thumbnails (ScreenCaptureKit) and titles of windows on other Spaces. Previews are captured on hover, kept in memory for a few seconds and never saved. macOS may ask you to relaunch the app after granting it. |
+| **Screen Recording** | System Settings › Privacy & Security › Screen & System Audio Recording | Window thumbnails (ScreenCaptureKit), the minimize animation, and titles of windows on other Spaces. Previews are captured on hover, kept in memory for a few seconds and never saved. Pictures for the animation are never saved either (see [Minimize animation](#minimize-animation)). macOS may ask you to relaunch the app after granting it. |
 | Automation (loginwindow), maybe | prompted by macOS | macOS may ask once when you first use Restart, Shut down, Log out or Sleep from Start, since those are Apple events sent to loginwindow. |
 
 **Rebuilding resets permissions.** The app is signed ad-hoc, so every rebuild changes its signature and macOS may silently ignore the old grant. If a granted permission stops working after a rebuild, remove Classic Taskbar from the list in System Settings and add it again (the **+** button, then `build/ClassicTaskbar.app`).
+
+## Minimize animation
+
+macOS always aims its minimize animation at the Dock, and offers no way to change that. When you minimize or restore a window *from the taskbar*, Classic Taskbar covers the screen for about a third of a second with a picture of itself without the window, moves a picture of the window into (or out of) the button, and lets macOS do the real thing underneath. The real window is never moved. Turn it off with "Minimize windows into their taskbar button" in the settings.
+
+- It needs both Accessibility and Screen Recording. macOS's own animation is used without them, with Reduce Motion on, for full-screen windows, and when the pictures aren't ready within 80 ms of the click.
+- The yellow button, Cmd+M, and windows minimized or restored by apps and other tools keep macOS's animation.
+- A playing video stands still while the cover is up.
+- Pictures exist only in memory. A minimized window's picture is kept to grow it back, for up to 8 windows, and dropped when the window is restored or closed. Growing back shows the window as it looked when it was minimized, then fades to its current content.
+- The cover lets clicks through and disappears by itself within a second, even if the taskbar hangs or quits.
 
 ## Screen space and maximizing
 
@@ -123,7 +135,7 @@ The auto-hidden **Dock** still pops up when the pointer reaches the bottom edge,
 
 Everything is stored as JSON in `~/Library/Application Support/ClassicTaskbar/`:
 
-- `settings.json`: displays (`enabledDisplays`, a list of display UUIDs, or `null` for all), `combineMode`, `smallIcons`, `clockStyle`, `launchAtLogin`, `locked`, `searchStyle`, `showTaskView`, `hiddenTrayItems`, `permissionsExplained`.
+- `settings.json`: displays (`enabledDisplays`, a list of display UUIDs, or `null` for all), `combineMode`, `smallIcons`, `clockStyle`, `launchAtLogin`, `locked`, `searchStyle`, `showTaskView`, `animateMinimize`, `hiddenTrayItems`, `permissionsExplained`.
 - `pinned.json`: pinned apps in order, each with `bundleID`, `path` and `name`. The first run seeds Finder, Safari, Ghostty (if installed) and System Settings.
 
 Unknown or missing keys fall back to defaults, so hand edits are safe. Quit the app before editing, or it may overwrite your changes.
@@ -153,6 +165,7 @@ Unknown or missing keys fall back to defaults, so hand edits are safe. Quit the 
 Sources/TaskbarCore/            Pure logic, no AppKit, covered by --self-test
   Settings.swift                Settings + pinned JSON models and store
   TaskModel.swift               Task items, AX+CG window merge, ordering
+  MinimizeLogic.swift           When to animate minimizing, where to, and how long pictures are kept
   TaskLayout.swift              Button layout per combine mode, flyout/preview geometry
   AppSearch.swift               Start menu sections and search ranking
   TrayLogic.swift               Input labels, volume/battery/network text, clock, calendar, Show Desktop state
@@ -160,7 +173,8 @@ Sources/ClassicTaskbar/
   App/                          Entry point, delegate, shared services, Ctrl+Esc hot key
   Bar/                          Bar window and layout, flyout base, Show Desktop, theme
   Start/                        Start menu panel, app catalog, power actions
-  Tasks/                        Window model/scanner, AX helpers, buttons, strip, jump lists, actions
+  Tasks/                        Window model/scanner, AX helpers, buttons, strip, jump lists, actions,
+                                minimize animation
   Thumbnails/                   ScreenCaptureKit capture, preview panel and hover logic
   Tray/                         Tray view, flyouts, services (CoreAudio, IOKit, Network, TIS)
   Settings/                     Settings controller/window, launch at login

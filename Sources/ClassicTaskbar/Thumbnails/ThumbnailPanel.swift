@@ -10,6 +10,7 @@ final class ThumbnailPanel: FlyoutPanel {
     static let padding: CGFloat = 8
 
     var onHover: ((Bool) -> Void)?
+    var onPress: ((WindowInfo) -> Void)?
     var onActivate: ((WindowInfo) -> Void)?
     var onClose: ((WindowInfo) -> Void)?
     var onDismissed: (() -> Void)?
@@ -52,6 +53,7 @@ final class ThumbnailPanel: FlyoutPanel {
                                width: Self.cardSize.width, height: Self.cardSize.height)
             let card = ThumbnailCard(frame: frame, window: w, appName: item.name, icon: icon, previews: previews,
                                      canClose: AX.isTrusted)
+            card.onPress = { [weak self, weak card] in if let card { self?.onPress?(card.windowInfo) } }
             card.onActivate = { [weak self, weak card] in if let card { self?.onActivate?(card.windowInfo) } }
             card.onClose = { [weak self, weak card] in if let card { self?.onClose?(card.windowInfo) } }
             body.addSubview(card)
