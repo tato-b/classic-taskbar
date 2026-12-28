@@ -38,6 +38,8 @@ echo "==> Assembling $APP (version $VERSION, build $BUILD_NUMBER)"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$APP_NAME"
+# Leaves out the paths of the build folder.
+strip -S -x "$APP/Contents/MacOS/$APP_NAME" 2>/dev/null
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$APP/Contents/Info.plist"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 plutil -lint "$APP/Contents/Info.plist" > /dev/null
