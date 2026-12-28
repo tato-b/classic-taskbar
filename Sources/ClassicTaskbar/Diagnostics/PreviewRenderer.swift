@@ -23,7 +23,7 @@ enum PreviewRenderer {
             if let data = png(of: view), (try? data.write(to: url)) != nil { written.append(url.path) }
         }
 
-        // Bars at both of the user's display widths.
+        // Bars at two common display widths, one on each side of the point where search collapses.
         for width in [1920, 1512] {
             let window = BarWindow(frame: NSRect(x: 0, y: 0, width: width, height: Int(AppInfo.barHeight)))
             let content = BarContentView(services: services)
@@ -48,6 +48,10 @@ enum PreviewRenderer {
         let start = StartMenuPanel(catalog: AppCatalog(), settings: services.settings)
         start.showEntries(entries, query: "")
         save(start.contentView!, "start.png")
+        if demo, let data = desktopPicture(services: services, start: start) {
+            let url = dir.appendingPathComponent("desktop.png")
+            if (try? data.write(to: url)) != nil { written.append(url.path) }
+        }
         start.showEntries(entries, query: demo ? "ca" : "te")
         save(start.contentView!, "start-search.png")
 
@@ -68,6 +72,33 @@ enum PreviewRenderer {
 
         written.forEach { print($0) }
         return written.isEmpty ? 1 : 0
+    }
+
+    /// The bar with Start open above it, over a plain gradient, for the README.
+    private static func desktopPicture(services: AppServices, start: StartMenuPanel) -> Data? {
+        let size = NSSize(width: 1280, height: 680)
+        let bar = BarContentView(services: services)
+        let holder = BarWindow(frame: NSRect(x: 0, y: 0, width: size.width, height: AppInfo.barHeight))
+        holder.contentView = bar
+        bar.frame = NSRect(x: 0, y: 0, width: size.width, height: AppInfo.barHeight)
+        bar.applySettings()
+        bar.strip.update(items: services.model.items, mode: .always, small: false)
+        guard let menu = start.contentView,
+              let barImage = png(of: bar).flatMap(NSImage.init(data:)),
+              let menuImage = png(of: menu).flatMap(NSImage.init(data:)),
+              let out = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        out.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: out)
+        NSGradient(starting: NSColor(srgbRed: 0.05, green: 0.16, blue: 0.30, alpha: 1),
+                   ending: NSColor(srgbRed: 0.16, green: 0.45, blue: 0.62, alpha: 1))?
+            .draw(in: NSRect(origin: .zero, size: size), angle: 35)
+        barImage.draw(in: bar.frame)
+        menuImage.draw(in: NSRect(x: 0, y: AppInfo.barHeight, width: menu.bounds.width, height: menu.bounds.height))
+        NSGraphicsContext.restoreGraphicsState()
+        return out.representation(using: .png, properties: [:])
     }
 
     /// Draws a view (via its draw methods) over a mid-gray "wallpaper"; the blur behind the
